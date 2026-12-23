@@ -48,7 +48,13 @@ diagonal imbalances coloured. 1m / 5m / 15m. Trades come from Binance
 `aggTrades`, with OKX `history-trades` as fallback. Busy coins produce a lot
 of trades, so only recent history is loaded; `Aro purono` fetches more.
 
-It is display only: the signal engine and the backtest do not use it.
+STRICT and WATCH signals also get a footprint check over the last 15 minutes of
+trades: *support* when delta leans at least 10% the signal's way and imbalances
+do not contradict it, *against* in the mirror case, *unclear* otherwise. The
+thresholds are a rule of thumb and have **not** been backtested. Opening the
+chart from a signal draws its Entry, SL and TP.
+
+It does not change the signal score or the backtest.
 
 ## Why the list can be empty
 

@@ -95,6 +95,53 @@ void main() {
     expect(fmtVol(0), '0');
   });
 
+  List<Trade> flow(int buys, int sells) => <Trade>[
+        for (var i = 0; i < buys + sells; i++)
+          Trade(i, i * 100, 100, 1, i < buys),
+      ];
+
+  test('flow verdict follows delta and refuses thin data', () {
+    expect(FlowCheck.of(flow(80, 20)).verdict(true), Verdict.support);
+    expect(FlowCheck.of(flow(80, 20)).verdict(false), Verdict.against);
+    expect(FlowCheck.of(flow(52, 48)).verdict(true), Verdict.unclear);
+    expect(FlowCheck.of(flow(10, 0)).verdict(true), Verdict.noData);
+    expect(FlowCheck.of(<Trade>[]).verdict(true), Verdict.noData);
+  });
+
+  test('price note warns about a trade that is already over', () {
+    const buy = Levels(isBuy: true, entry: 100, sl: 95, tp: 110);
+    const sell = Levels(isBuy: false, entry: 100, sl: 105, tp: 90);
+    expect(const FlowCheck(price: 94).priceNote(buy), contains('SL'));
+    expect(const FlowCheck(price: 111).priceNote(buy), contains('TP'));
+    expect(const FlowCheck(price: 89).priceNote(sell), contains('TP'));
+    expect(const FlowCheck(price: 101).priceNote(buy), contains('+1.00%'));
+  });
+
+  testWidgets('signal badge and chart levels', (tester) async {
+    FlowLoader.clear();
+    FlowLoader.sources = <TradeSource>[DeadTrades(), FakeTrades()];
+    const levels = Levels(isBuy: true, entry: 101, sl: 99, tp: 120);
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(body: FlowBadge(symbol: 'AAAUSDT', levels: levels)),
+    ));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('Delta'), findsOneWidget);
+
+    await tester.pumpWidget(MaterialApp(
+      home: FootprintScreen(
+        levels: levels,
+        sources: <TradeSource>[FakeTrades()],
+      ),
+    ));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('screen falls back, loads and paints', (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: FootprintScreen(

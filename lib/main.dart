@@ -23,11 +23,11 @@ void main() {
 
 /// App-wide colours (GitHub dark palette).
 /// Shown in the status panel so an old APK can be recognised on sight.
-const String kBuild = 'v5 · footprint';
+const String kBuild = 'v6 · flow check';
 
 /// App version reported to Android, so the installed build is identifiable
 /// from Settings without opening the app.
-const String kVersionName = '5.0.0+5';
+const String kVersionName = '6.0.0+6';
 
 class K {
   static const Color bg = Color(0xFF0D1117);
@@ -2763,11 +2763,18 @@ class _HS extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 14),
+                if (!s.isRadar) ...<Widget>[
+                  FlowBadge(symbol: s.symbol, levels: _levelsOf(s)),
+                  const SizedBox(height: 8),
+                ],
                 OutlinedButton.icon(
                   onPressed: () {
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => FootprintScreen(symbol: s.symbol),
+                        builder: (_) => FootprintScreen(
+                          symbol: s.symbol,
+                          levels: _levelsOf(s),
+                        ),
                       ),
                     );
                   },
@@ -2896,6 +2903,9 @@ class _HS extends State<HomeScreen> {
     );
   }
 }
+
+Levels _levelsOf(TradeSignal s) =>
+    Levels(isBuy: s.isBuy, entry: s.entry, sl: s.sl, tp: s.tp);
 
 class _TfBadge extends StatelessWidget {
   const _TfBadge(this.label, this.color);
@@ -3047,6 +3057,10 @@ class _SignalCard extends StatelessWidget {
                 _priceCell('TP%', fmtPct(signal.profitPct), color),
               ],
             ),
+            if (!signal.isRadar) ...<Widget>[
+              const SizedBox(height: 10),
+              FlowBadge(symbol: signal.symbol, levels: _levelsOf(signal)),
+            ],
             const SizedBox(height: 10),
             Wrap(
               spacing: 6,

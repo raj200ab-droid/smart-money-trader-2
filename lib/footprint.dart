@@ -262,13 +262,262 @@ String fmtVol(double v) {
   return v.toStringAsFixed(v >= 0.01 ? 2 : 4);
 }
 
-// ----------------------------------------------------------------- screen
+// ------------------------------------------------------------ signal check
 
-class FootprintScreen extends StatefulWidget {
-  const FootprintScreen({Key? key, this.symbol = 'BTCUSDT', this.sources})
+/// Entry, stop and target of the signal the chart was opened from.
+class Levels {
+  const Levels({
+    required this.isBuy,
+    required this.entry,
+    required this.sl,
+    required this.tp,
+  });
+
+  final bool isBuy;
+  final double entry;
+  final double sl;
+  final double tp;
+
+  String get side => isBuy ? 'BUY' : 'SELL';
+}
+
+enum Verdict { support, against, unclear, noData }
+
+/// What the last minutes of trading say about one direction. The thresholds
+/// are a rule of thumb; they have not been backtested.
+class FlowCheck {
+  const FlowCheck({
+    this.trades = 0,
+    this.minutes = 0,
+    this.deltaPct = 0,
+    this.buyImb = 0,
+    this.sellImb = 0,
+    this.price = 0,
+  });
+
+  final int trades;
+  final double minutes;
+  final double deltaPct; // (buy - sell) / total, in percent
+  final int buyImb;
+  final int sellImb;
+  final double price; // last traded price
+
+  static const int windowMs = 15 * 60000;
+  static const int minTrades = 50;
+  static const double minDeltaPct = 10;
+
+  /// [all] must be oldest first; only its last [windowMs] are used.
+  static FlowCheck of(List<Trade> all) {
+    if (all.isEmpty) return const FlowCheck();
+    final from = all.last.time - windowMs;
+    final list = all.where((t) => t.time >= from).toList();
+    final candles =
+        buildCandles(list, 60000, autoStep(list, 60000), complete: true);
+    var buy = 0.0, sell = 0.0;
+    var up = 0, down = 0;
+    for (final c in candles) {
+      buy += c.buy;
+      sell += c.sell;
+      for (final row in c.cells.keys) {
+        final i = c.imbalance(row);
+        if (i > 0) up++;
+        if (i < 0) down++;
+      }
+    }
+    return FlowCheck(
+      trades: list.length,
+      minutes: (list.last.time - list.first.time) / 60000,
+      deltaPct: buy + sell > 0 ? (buy - sell) / (buy + sell) * 100 : 0,
+      buyImb: up,
+      sellImb: down,
+      price: list.last.price,
+    );
+  }
+
+  /// Delta has to lean clearly one way and imbalances must not contradict it.
+  Verdict verdict(bool isBuy) {
+    if (trades < minTrades) return Verdict.noData;
+    final d = isBuy ? deltaPct : -deltaPct;
+    final forUs = isBuy ? buyImb : sellImb;
+    final other = isBuy ? sellImb : buyImb;
+    if (d >= minDeltaPct && forUs >= other) return Verdict.support;
+    if (d <= -minDeltaPct && other >= forUs) return Verdict.against;
+    return Verdict.unclear;
+  }
+
+  /// Warns when the price has already left the trade behind.
+  String priceNote(Levels l) {
+    if (price <= 0) return '';
+    final dir = l.isBuy ? 1 : -1;
+    if ((price - l.sl) * dir <= 0) return 'Price SL par hoye geche';
+    if ((price - l.tp) * dir >= 0) return 'Price TP te pouche geche';
+    final pct = (price - l.entry) / l.entry * 100;
+    return 'Price entry theke ${pct >= 0 ? '+' : ''}${pct.toStringAsFixed(2)}%';
+  }
+}
+
+/// Downloads and caches the checks shown on signals.
+class FlowLoader {
+  static List<TradeSource> sources = <TradeSource>[
+    BinanceTrades(),
+    OkxTrades(),
+  ];
+  static const Duration ttl = Duration(seconds: 60);
+  static final Map<String, FlowCheck> _cache = <String, FlowCheck>{};
+  static final Map<String, DateTime> _at = <String, DateTime>{};
+  static Future<void> _queue = Future<void>.value();
+
+  static void clear() {
+    _cache.clear();
+    _at.clear();
+    _queue = Future<void>.value();
+  }
+
+  /// One coin at a time, so a long signal list cannot trip the rate limit.
+  static Future<FlowCheck> load(String symbol) {
+    final done = Completer<FlowCheck>();
+    _queue = _queue.then((_) async {
+      final at = _at[symbol];
+      if (at != null && DateTime.now().difference(at) < ttl) {
+        done.complete(_cache[symbol]);
+        return;
+      }
+      final check = await _fetch(symbol);
+      if (check.trades > 0) {
+        _cache[symbol] = check;
+        _at[symbol] = DateTime.now();
+      }
+      done.complete(check);
+    });
+    return done.future;
+  }
+
+  static Future<FlowCheck> _fetch(String symbol) async {
+    for (final source in sources) {
+      var trades = <Trade>[];
+      try {
+        trades = await source.page(symbol);
+        for (var n = 1; n < source.budget && trades.isNotEmpty; n++) {
+          if (trades.last.time - trades.first.time >= FlowCheck.windowMs) break;
+          if (source.pause > Duration.zero) {
+            await Future<void>.delayed(source.pause);
+          }
+          final older = await source.page(symbol, before: trades.first.id);
+          if (older.isEmpty) break;
+          trades.insertAll(0, older);
+        }
+      } catch (_) {
+        // Keep what arrived; with nothing at all, try the next exchange.
+      }
+      if (trades.isNotEmpty) return FlowCheck.of(trades);
+    }
+    return const FlowCheck();
+  }
+}
+
+/// The footprint verdict for one signal.
+class FlowBadge extends StatefulWidget {
+  const FlowBadge({Key? key, required this.symbol, required this.levels})
       : super(key: key);
 
   final String symbol;
+  final Levels levels;
+
+  @override
+  State<FlowBadge> createState() => _FlowBadgeState();
+}
+
+class _FlowBadgeState extends State<FlowBadge> {
+  late Future<FlowCheck> _check = FlowLoader.load(widget.symbol);
+
+  @override
+  void didUpdateWidget(FlowBadge old) {
+    super.didUpdateWidget(old);
+    // Served from the cache unless it is older than the ttl.
+    _check = FlowLoader.load(widget.symbol);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<FlowCheck>(
+      future: _check,
+      builder: (context, snap) {
+        final check = snap.data;
+        var title = 'Footprint check hocche...';
+        var color = K.muted;
+        var detail = '';
+        if (check != null) {
+          final side = widget.levels.side;
+          switch (check.verdict(widget.levels.isBuy)) {
+            case Verdict.support:
+              title = 'Footprint: $side er POKKHE';
+              color = K.green;
+              break;
+            case Verdict.against:
+              title = 'Footprint: $side er BIPOKKHE - opekkha koro';
+              color = K.red;
+              break;
+            case Verdict.unclear:
+              title = 'Footprint: porishkar na - opekkha koro';
+              color = K.orange;
+              break;
+            case Verdict.noData:
+              title = 'Footprint: jothesto data nei';
+              break;
+          }
+          if (check.trades > 0) {
+            final d = check.deltaPct;
+            detail = 'Delta ${d >= 0 ? '+' : ''}${d.toStringAsFixed(0)}% • '
+                'imbalance buy ${check.buyImb} / sell ${check.sellImb} • '
+                'shesh ${check.minutes.toStringAsFixed(0)} min\n'
+                '${check.priceNote(widget.levels)}';
+          }
+        }
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            color: color.withOpacity(0.12),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                title,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (detail.isNotEmpty)
+                Text(
+                  detail,
+                  style: const TextStyle(color: K.muted, fontSize: 10),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ----------------------------------------------------------------- screen
+
+class FootprintScreen extends StatefulWidget {
+  const FootprintScreen({
+    Key? key,
+    this.symbol = 'BTCUSDT',
+    this.sources,
+    this.levels,
+  }) : super(key: key);
+
+  final String symbol;
+
+  /// Drawn as lines while the chart shows [symbol].
+  final Levels? levels;
 
   /// Tried in order; replaced by fakes in tests.
   final List<TradeSource>? sources;
@@ -616,7 +865,13 @@ class _FootprintState extends State<FootprintScreen> {
         child: CustomPaint(
           key: const Key('footprint'),
           size: Size(box.maxWidth, box.maxHeight),
-          painter: FootprintPainter(_candles, _step, _dx, _dy),
+          painter: FootprintPainter(
+            _candles,
+            _step,
+            _dx,
+            _dy,
+            levels: _symbol == widget.symbol ? widget.levels : null,
+          ),
         ),
       ),
     );
@@ -626,7 +881,9 @@ class _FootprintState extends State<FootprintScreen> {
 // ---------------------------------------------------------------- painter
 
 class FootprintPainter extends CustomPainter {
-  FootprintPainter(this.candles, this.step, this.dx, this.dy);
+  FootprintPainter(this.candles, this.step, this.dx, this.dy, {this.levels});
+
+  final Levels? levels;
 
   static const double colW = 108;
   static const double rowH = 17;
@@ -717,6 +974,33 @@ class FootprintPainter extends CustomPainter {
         }
         _text(canvas, '${fmtVol(e.value.sell)} × ${fmtVol(e.value.buy)}',
             r.center, K.text);
+      }
+    }
+    // Signal levels; one that is off screen sticks to the edge.
+    final l = levels;
+    if (l != null) {
+      for (final e in <MapEntry<String, double>>[
+        MapEntry<String, double>('TP', l.tp),
+        MapEntry<String, double>('Entry', l.entry),
+        MapEntry<String, double>('SL', l.sl),
+      ]) {
+        final color = e.key == 'TP'
+            ? K.green
+            : e.key == 'SL'
+                ? K.red
+                : K.blue;
+        final real = top(lastRow) + rowH - (e.value / step - lastRow) * rowH;
+        final y = real.clamp(8.0, max(8.0, plot.bottom - 8)).toDouble();
+        final mark = real < y ? ' ↑' : (real > y ? ' ↓' : '');
+        canvas.drawLine(
+          Offset(0, y),
+          Offset(plot.right, y),
+          Paint()
+            ..color = color.withOpacity(mark.isEmpty ? 0.9 : 0.35)
+            ..strokeWidth = 1.5,
+        );
+        _text(canvas, '${e.key} ${fmtPrice(e.value)}$mark', Offset(52, y - 6),
+            color, size: 10);
       }
     }
     canvas.restore();
