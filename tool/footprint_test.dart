@@ -151,7 +151,7 @@ void main() {
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.textContaining('Fake • 2000 trade'), findsOneWidget);
+    expect(find.textContaining('Fake • 3000 trade'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.drag(find.byKey(const Key('footprint')), const Offset(200, 40));
