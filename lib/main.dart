@@ -24,11 +24,11 @@ void main() {
 
 /// App-wide colours (GitHub dark palette).
 /// Shown in the status panel so an old APK can be recognised on sight.
-const String kBuild = 'v7 · closed bars';
+const String kBuild = 'v8 · signal backtest';
 
 /// App version reported to Android, so the installed build is identifiable
 /// from Settings without opening the app.
-const String kVersionName = '7.0.0+7';
+const String kVersionName = '8.0.0+8';
 
 class K {
   static const Color bg = Color(0xFF0D1117);
@@ -2825,6 +2825,17 @@ class _HS extends State<HomeScreen> {
                   icon: const Icon(Icons.table_rows, size: 16),
                   label: const Text('Footprint chart'),
                 ),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => BacktestScreen(symbol: s.symbol),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.insights, size: 16),
+                  label: const Text('Ei coin er Backtest'),
+                ),
                 const SizedBox(height: 14),
                 _detailRow('Last price', fmtPrice(s.price)),
                 _detailRow('Entry', fmtPrice(s.entry)),
@@ -3165,7 +3176,10 @@ class _SignalCard extends StatelessWidget {
 // =====================================================================
 
 class BacktestScreen extends StatefulWidget {
-  const BacktestScreen({Key? key}) : super(key: key);
+  const BacktestScreen({Key? key, this.symbol}) : super(key: key);
+
+  /// When given (opened from a signal) the test starts by itself.
+  final String? symbol;
 
   @override
   State<BacktestScreen> createState() => _BTS();
@@ -3248,7 +3262,8 @@ class _BTS extends State<BacktestScreen> {
     });
   }
 
-  final _controller = TextEditingController(text: 'BTCUSDT');
+  late final _controller =
+      TextEditingController(text: widget.symbol ?? 'BTCUSDT');
   bool _running = false;
   String _msg = 'Coin likhe Run dao';
   BacktestResult? _result;
@@ -3257,6 +3272,12 @@ class _BTS extends State<BacktestScreen> {
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.symbol != null) _run();
   }
 
   Future<void> _run() async {
