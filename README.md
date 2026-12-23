@@ -56,6 +56,13 @@ chart from a signal draws its Entry, SL and TP.
 
 It does not change the signal score or the backtest.
 
+## Measuring it
+
+- The scanner and the backtest read **closed candles only**.
+- Backtest R is **net** of an assumed 0.3% round trip (fee plus slippage).
+- The backtest screen can run one coin or a fixed basket of 10 large coins.
+  The scanner picks top movers, which may behave differently from the basket.
+
 ## Why the list can be empty
 
 The scanner runs three tiers and labels every card:

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io' show SocketException;
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -23,11 +24,11 @@ void main() {
 
 /// App-wide colours (GitHub dark palette).
 /// Shown in the status panel so an old APK can be recognised on sight.
-const String kBuild = 'v6 · flow check';
+const String kBuild = 'v7 · closed bars';
 
 /// App version reported to Android, so the installed build is identifiable
 /// from Settings without opening the app.
-const String kVersionName = '6.0.0+6';
+const String kVersionName = '7.0.0+7';
 
 class K {
   static const Color bg = Color(0xFF0D1117);
@@ -526,7 +527,7 @@ class MarketData {
     // Deep history: Binance can page it, the other feeds cannot.
     if (lim > 1000) {
       try {
-        final deep = await _binancePaged(sym, tf, lim);
+        final deep = closedOnly(await _binancePaged(sym, tf, lim), tf);
         if (deep.length >= 400) return deep;
       } catch (_) {}
     }
@@ -537,7 +538,7 @@ class MarketData {
 
     for (final feed in order) {
       try {
-        final c = await _candles(feed, sym, tf, lim);
+        final c = closedOnly(await _candles(feed, sym, tf, lim), tf);
         if (c.length >= 40) {
           _markUp(feed);
           return c;
@@ -551,6 +552,33 @@ class MarketData {
       await Future<void>.delayed(_lag);
     }
     throw MarketDataException('candles $sym');
+  }
+
+  static const Map<String, int> _tfMs = <String, int>{
+    '15m': 900000,
+    '1h': 3600000,
+    '4h': 14400000,
+  };
+
+  /// Drops the candle that is still forming: a signal read from it can vanish
+  /// again, and the backtest never sees it. Also gives every feed a true
+  /// closeTime (Bybit and OKX only send the open time).
+  static List<Candle> closedOnly(List<Candle> list, String tf, {int? now}) {
+    final ms = _tfMs[tf]!;
+    final t = now ?? DateTime.now().millisecondsSinceEpoch;
+    return <Candle>[
+      for (final c in list)
+        if (c.openTime + ms <= t)
+          Candle(
+            openTime: c.openTime,
+            closeTime: c.openTime + ms - 1,
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+            volume: c.volume,
+          ),
+    ];
   }
 
   /// Prefer the feed that already worked for the ticker call.
@@ -1953,6 +1981,7 @@ class BacktestTrade {
     required this.watch,
     required this.outcome,
     required this.rMultiple,
+    this.costR = 0,
   });
 
   final String symbol;
@@ -1965,7 +1994,11 @@ class BacktestTrade {
 
   /// 'TP' | 'SL' | 'OPEN'
   final String outcome;
+  /// Net of [costR].
   final double rMultiple;
+
+  /// Fees and slippage of this trade, in R.
+  final double costR;
 }
 
 class BacktestResult {
@@ -2001,6 +2034,8 @@ class BacktestResult {
 
   double get avgR => closed == 0 ? 0 : totalR / closed;
 
+  double get totalCost => trades.fold<double>(0, (a, t) => a + t.costR);
+
   /// Expectancy in R per trade.
   double get expectancy => avgR;
 
@@ -2028,6 +2063,13 @@ class BacktestResult {
 }
 
 class Backtester {
+  /// Entry plus exit: 0.1% taker fee and 0.05% slippage on each side.
+  static const double roundTripCost = 0.003;
+
+  /// The round-trip cost expressed in R: a tight stop pays more.
+  static double costInR(double entry, double sl) =>
+      roundTripCost * entry / (entry - sl).abs();
+
   /// How many bars of history the simulation keeps feeding the engine.
   static const int window = 200;
 
@@ -2112,6 +2154,7 @@ class Backtester {
         }
       }
       openUntil = exitBar;
+      final cost = outcome == 'OPEN' ? 0.0 : costInR(sig.entry, sig.sl);
 
       trades.add(BacktestTrade(
         symbol: symbol,
@@ -2122,7 +2165,8 @@ class Backtester {
         confidence: sig.confidence,
         watch: sig.watch,
         outcome: outcome,
-        rMultiple: rMult,
+        rMultiple: rMult - cost,
+        costR: cost,
       ));
       lastSignalBar = i;
 
@@ -2141,7 +2185,7 @@ class Backtester {
 
   /// Last [count] candles of [series] that closed at or before [time].
   static List<Candle>? _aligned(List<Candle> series, int time, int count) {
-    int end = series.length;
+    int end = 0;
     for (int i = series.length - 1; i >= 0; i--) {
       if (series[i].closeTime <= time) {
         end = i + 1;
@@ -3127,17 +3171,90 @@ class BacktestScreen extends StatefulWidget {
   State<BacktestScreen> createState() => _BTS();
 }
 
+/// Runs in a background isolate so the screen stays responsive.
+BacktestResult _simulate(List<Object> a) => Backtester.run(
+      a[0] as String,
+      a[1] as List<Candle>,
+      a[2] as List<Candle>,
+      a[3] as List<Candle>,
+    );
+
 class _BTS extends State<BacktestScreen> {
+  static const List<String> _basket = <String>[
+    'BTCUSDT',
+    'ETHUSDT',
+    'SOLUSDT',
+    'BNBUSDT',
+    'XRPUSDT',
+    'DOGEUSDT',
+    'ADAUSDT',
+    'AVAXUSDT',
+    'LINKUSDT',
+    'LTCUSDT',
+  ];
+
+  /// Per-coin results of the last basket run; empty after a single coin.
+  final List<BacktestResult> _perCoin = <BacktestResult>[];
+
+  Future<BacktestResult> _test(String symbol) async {
+    // ~40 days of 15M bars. 1000 bars was only ten days, which produced a
+    // handful of trades — too few to say anything about an edge.
+    final c4 = await MarketData.candles(symbol, '4h', 900);
+    final c1 = await MarketData.candles(symbol, '1h', 1200);
+    final c15 = await MarketData.candles(symbol, '15m', 4000);
+    return compute(_simulate, <Object>[symbol, c4, c1, c15]);
+  }
+
+  Future<void> _runBasket() async {
+    setState(() {
+      _running = true;
+      _result = null;
+      _perCoin.clear();
+    });
+    final failed = <String>[];
+    for (var i = 0; i < _basket.length; i++) {
+      final symbol = _basket[i];
+      if (!mounted) return;
+      setState(() => _msg = '$symbol test hocche (${i + 1}/${_basket.length})');
+      try {
+        final r = await _test(symbol);
+        _perCoin.add(r);
+      } catch (_) {
+        failed.add(MarketData.baseOf(symbol));
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _running = false;
+      if (_perCoin.isEmpty) {
+        _msg = 'Kono coin er data ashlo na.';
+        return;
+      }
+      final all = BacktestResult(
+        symbol: '${_perCoin.length} coin',
+        trades: <BacktestTrade>[for (final r in _perCoin) ...r.trades],
+        barsUsed: _perCoin.fold<int>(0, (a, r) => a + r.barsUsed),
+        startTime: _perCoin
+            .map((r) => r.startTime)
+            .reduce((a, b) => a.isBefore(b) ? a : b),
+        endTime: _perCoin
+            .map((r) => r.endTime)
+            .reduce((a, b) => a.isAfter(b) ? a : b),
+      );
+      _result = all;
+      _msg = '${_perCoin.length} coin • ${all.closed} nishpotti trade • '
+          'total R ${all.totalR.toStringAsFixed(2)}'
+          '${failed.isEmpty ? '' : ' • fail: ${failed.join(', ')}'}';
+    });
+  }
+
   final _controller = TextEditingController(text: 'BTCUSDT');
   bool _running = false;
   String _msg = 'Coin likhe Run dao';
   BacktestResult? _result;
-  int _checks = 0;
-  Timer? _timer;
 
   @override
   void dispose() {
-    _timer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -3150,28 +3267,12 @@ class _BTS extends State<BacktestScreen> {
     setState(() {
       _running = true;
       _result = null;
+      _perCoin.clear();
       _msg = 'History anchi ($symbol)...';
-      _checks = 0;
-    });
-
-    // Keeps the ticker alive while the synchronous simulation runs.
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (mounted) setState(() => _checks++);
     });
 
     try {
-      // ~40 days of 15M bars. 1000 bars was only ten days, which produced a
-      // handful of trades — too few to say anything about an edge.
-      final c4 = await MarketData.candles(symbol, '4h', 900);
-      final c1 = await MarketData.candles(symbol, '1h', 1200);
-      final c15 = await MarketData.candles(symbol, '15m', 4000);
-      if (!mounted) return;
-
-      setState(() => _msg = 'Simulating ${c15.length} bars...');
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      final result = Backtester.run(symbol, c4, c1, c15);
+      final result = await _test(symbol);
       if (!mounted) return;
       setState(() {
         _result = result;
@@ -3189,8 +3290,6 @@ class _BTS extends State<BacktestScreen> {
         _running = false;
         _msg = 'Fail ($symbol): $detail';
       });
-    } finally {
-      _timer?.cancel();
     }
   }
 
@@ -3259,9 +3358,14 @@ class _BTS extends State<BacktestScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: _running ? null : _runBasket,
+            child: const Text('10 ta boro coin eksathe test'),
+          ),
           const SizedBox(height: 10),
           Text(
-            _running ? '$_msg  •  $_checks bar checked' : _msg,
+            _running ? '$_msg...' : _msg,
             style: const TextStyle(color: K.muted, fontSize: 11),
           ),
           const SizedBox(height: 16),
@@ -3293,6 +3397,23 @@ class _BTS extends State<BacktestScreen> {
           height: 1.4,
         ),
       ),
+      const SizedBox(height: 6),
+      Text(
+        'Total R e fee + slippage (${(Backtester.roundTripCost * 100).toStringAsFixed(1)}% '
+        'proti trade) bad deya: ${r.totalCost.toStringAsFixed(2)}R. '
+        'Fee chara hoto ${(r.totalR + r.totalCost).toStringAsFixed(2)}R.',
+        style: const TextStyle(color: K.muted, fontSize: 11),
+      ),
+      if (_perCoin.isNotEmpty) ...<Widget>[
+        const SizedBox(height: 10),
+        for (final c in _perCoin)
+          _detailLine(
+            c.symbol,
+            '${c.closed} trade • ${c.winRate.toStringAsFixed(0)}% • '
+            '${c.totalR >= 0 ? '+' : ''}${c.totalR.toStringAsFixed(2)}R',
+            c.totalR >= 0 ? K.green : K.red,
+          ),
+      ],
       const SizedBox(height: 10),
       Row(
         children: <Widget>[
@@ -3337,7 +3458,9 @@ class _BTS extends State<BacktestScreen> {
           Expanded(
             child: _miniStat(
               'Streak',
-              '${r.currentStreak > 0 ? '+' : ''}${r.currentStreak}',
+              _perCoin.isNotEmpty
+                  ? '-'
+                  : '${r.currentStreak > 0 ? '+' : ''}${r.currentStreak}',
               r.currentStreak >= 0 ? K.green : K.red,
             ),
           ),
@@ -3381,6 +3504,19 @@ class _BTS extends State<BacktestScreen> {
       const SizedBox(height: 8),
       ...r.trades.reversed.map(_tradeRow),
     ];
+  }
+
+  Widget _detailLine(String label, String value, Color color) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: <Widget>[
+          Text(label, style: const TextStyle(color: K.muted, fontSize: 11)),
+          Text(value, style: TextStyle(color: color, fontSize: 11)),
+        ],
+      ),
+    );
   }
 
   String _date(DateTime t) =>
@@ -3432,7 +3568,7 @@ class _BTS extends State<BacktestScreen> {
             ),
           ),
           Text(
-            '${t.outcome} ${t.outcome == 'OPEN' ? '' : '${t.rMultiple >= 0 ? '+' : ''}${t.rMultiple.toStringAsFixed(1)}R'}',
+            '${t.outcome} ${t.outcome == 'OPEN' ? '' : '${t.rMultiple >= 0 ? '+' : ''}${t.rMultiple.toStringAsFixed(2)}R'}',
             style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold),
           ),
         ],
