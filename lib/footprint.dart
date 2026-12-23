@@ -371,12 +371,12 @@ class _FootprintState extends State<FootprintScreen> {
       });
       return;
     }
-    await _older(run);
+    await _older(run, pickStep: true);
   }
 
   /// Walks back in time until [_wanted] more candles are complete or the
   /// request budget of the source is spent.
-  Future<void> _older(int run) async {
+  Future<void> _older(int run, {bool pickStep = false}) async {
     final source = _source!;
     final ms = _frames[_tf]!;
     final oldest = _trades.first.time;
@@ -409,7 +409,7 @@ class _FootprintState extends State<FootprintScreen> {
     }
     setState(() {
       // The first load picks the row size from everything it fetched.
-      if (_dx == 0 && _dy == 0) _step = 0;
+      if (pickStep) _step = 0;
       _rebuild();
       _busy = false;
       _msg = '${source.name} • ${_trades.length} trade$error';
@@ -614,6 +614,7 @@ class _FootprintState extends State<FootprintScreen> {
           _dy = 0;
         }),
         child: CustomPaint(
+          key: const Key('footprint'),
           size: Size(box.maxWidth, box.maxHeight),
           painter: FootprintPainter(_candles, _step, _dx, _dy),
         ),

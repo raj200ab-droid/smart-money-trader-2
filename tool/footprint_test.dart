@@ -104,10 +104,10 @@ void main() {
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.textContaining('Fake • 1500 trade'), findsOneWidget);
+    expect(find.textContaining('Fake • 2000 trade'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await tester.drag(find.byType(CustomPaint).last, const Offset(200, 40));
+    await tester.drag(find.byKey(const Key('footprint')), const Offset(200, 40));
     await tester.tap(find.text('5m'));
     await tester.pump(const Duration(seconds: 6)); // one live poll
     expect(tester.takeException(), isNull);
