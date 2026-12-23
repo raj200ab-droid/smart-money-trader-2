@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import 'footprint.dart';
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations(<DeviceOrientation>[
@@ -21,11 +23,11 @@ void main() {
 
 /// App-wide colours (GitHub dark palette).
 /// Shown in the status panel so an old APK can be recognised on sight.
-const String kBuild = 'v4 · radar';
+const String kBuild = 'v5 · footprint';
 
 /// App version reported to Android, so the installed build is identifiable
 /// from Settings without opening the app.
-const String kVersionName = '4.0.0+4';
+const String kVersionName = '5.0.0+5';
 
 class K {
   static const Color bg = Color(0xFF0D1117);
@@ -2400,6 +2402,17 @@ class _HS extends State<HomeScreen> {
         ),
         actions: <Widget>[
           IconButton(
+            icon: const Icon(Icons.table_rows, color: K.text),
+            tooltip: 'Footprint',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const FootprintScreen(),
+                ),
+              );
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.insights, color: K.text),
             tooltip: 'Backtest',
             onPressed: () {
@@ -2749,7 +2762,19 @@ class _HS extends State<HomeScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => FootprintScreen(symbol: s.symbol),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.table_rows, size: 16),
+                  label: const Text('Footprint chart'),
+                ),
+                const SizedBox(height: 14),
                 _detailRow('Last price', fmtPrice(s.price)),
                 _detailRow('Entry', fmtPrice(s.entry)),
                 _detailRow('Stop loss', fmtPrice(s.sl), K.red),

@@ -39,6 +39,17 @@ Signals fire in two passes: a **STRICT** pass (4H bias + 1H OB/FVG zone +
 pass with a lower threshold and no counter-trend gate. Watch signals are marked
 `WATCH` in the list.
 
+## Footprint chart
+
+Open it from the table icon in the app bar, or from a signal's detail sheet.
+Each cell is `aggressive sell x aggressive buy` at that price, with delta and
+CVD (over the loaded candles only) under each candle, the POC outlined and 3x
+diagonal imbalances coloured. 1m / 5m / 15m. Trades come from Binance
+`aggTrades`, with OKX `history-trades` as fallback. Busy coins produce a lot
+of trades, so only recent history is loaded; `Aro purono` fetches more.
+
+It is display only: the signal engine and the backtest do not use it.
+
 ## Why the list can be empty
 
 The scanner runs three tiers and labels every card:
