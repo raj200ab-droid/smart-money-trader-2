@@ -529,6 +529,7 @@ class FootprintScreen extends StatefulWidget {
 class _FootprintState extends State<FootprintScreen> {
   static const Map<String, int> _frames = <String, int>{
     '1m': 60000,
+    '3m': 180000,
     '5m': 300000,
     '15m': 900000,
   };
@@ -541,7 +542,7 @@ class _FootprintState extends State<FootprintScreen> {
       TextEditingController(text: widget.symbol);
 
   late String _symbol = widget.symbol;
-  String _tf = '1m';
+  String _tf = '3m';
   TradeSource? _source;
   List<Trade> _trades = <Trade>[];
   List<FootCandle> _candles = <FootCandle>[];

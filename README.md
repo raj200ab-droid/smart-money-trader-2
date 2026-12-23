@@ -56,6 +56,13 @@ chart from a signal draws its Entry, SL and TP.
 
 It does not change the signal score or the backtest.
 
+## This branch: 3M only
+
+The scanner and backtest read a single 3-minute series for bias, zone and
+trigger (backtest: 20 days). One structure break can therefore score several
+times, and fees weigh heavily on the narrow stops. MEXC has no 3M candles. The
+timeframe table above describes the earlier multi-timeframe setup.
+
 ## Measuring it
 
 - The scanner and the backtest read **closed candles only**.

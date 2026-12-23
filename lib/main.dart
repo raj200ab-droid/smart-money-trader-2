@@ -24,11 +24,11 @@ void main() {
 
 /// App-wide colours (GitHub dark palette).
 /// Shown in the status panel so an old APK can be recognised on sight.
-const String kBuild = 'v8 · signal backtest';
+const String kBuild = 'v9 · 3M only';
 
 /// App version reported to Android, so the installed build is identifiable
 /// from Settings without opening the app.
-const String kVersionName = '8.0.0+8';
+const String kVersionName = '9.0.0+9';
 
 class K {
   static const Color bg = Color(0xFF0D1117);
@@ -555,6 +555,7 @@ class MarketData {
   }
 
   static const Map<String, int> _tfMs = <String, int>{
+    '3m': 180000,
     '15m': 900000,
     '1h': 3600000,
     '4h': 14400000,
@@ -820,6 +821,8 @@ class MarketData {
 
   static String _bybitInterval(String tf) {
     switch (tf) {
+      case '3m':
+        return '3';
       case '15m':
         return '15';
       case '1h':
@@ -862,6 +865,8 @@ class MarketData {
 
   static String _okxBar(String tf) {
     switch (tf) {
+      case '3m':
+        return '3m';
       case '15m':
         return '15m';
       case '1h':
@@ -913,6 +918,8 @@ class MarketData {
 
   static String _mexcInterval(String tf) {
     switch (tf) {
+      case '3m':
+        throw MarketDataException('mexc has no 3m');
       case '15m':
         return '15m';
       case '1h':
@@ -1583,9 +1590,9 @@ class Engine {
   }) {
     if (c4.length < 60 || c1.length < 60 || c15.length < 60) return null;
 
-    final t4 = analyzeLong('4H', c4, c4Long ?? c4);
-    final t1 = analyzeLong('1H', c1, c1Long ?? c1);
-    final t15 = analyze('15M', c15);
+    final t4 = analyzeLong('3M', c4, c4Long ?? c4);
+    final t1 = analyzeLong('3M', c1, c1Long ?? c1);
+    final t15 = analyze('3M', c15);
     final px = c15.last.close;
     if (px <= 0) return null;
 
@@ -1602,11 +1609,11 @@ class Engine {
 
     if (bull4) {
       buy += 30;
-      bC.add('4H bullish bias');
+      bC.add('3M bullish bias');
     }
     if (bear4) {
       sell += 30;
-      sC.add('4H bearish bias');
+      sC.add('3M bearish bias');
     }
 
     final buyOb = buyZone(t1.obs, px);
@@ -1627,11 +1634,11 @@ class Engine {
 
     if (bull4 && buyOb != null) {
       buy += 25;
-      bC.add('1H bullish OB');
+      bC.add('3M bullish OB');
     }
     if (bear4 && sellOb != null) {
       sell += 25;
-      sC.add('1H bearish OB');
+      sC.add('3M bearish OB');
     }
 
     final bullFvg = t1.fvgs.any((f) =>
@@ -1642,11 +1649,11 @@ class Engine {
     // A fair value gap counts as the zone when no order block is available.
     if (bull4 && bullFvg) {
       buy += buyOb == null ? 20 : 10;
-      bC.add('1H bullish FVG');
+      bC.add('3M bullish FVG');
     }
     if (bear4 && bearFvg) {
       sell += sellOb == null ? 20 : 10;
-      sC.add('1H bearish FVG');
+      sC.add('3M bearish FVG');
     }
 
     // Trigger: the freshest 15M swing break as long as price is still holding
@@ -1662,29 +1669,29 @@ class Engine {
     if (triggerBull) {
       buy += 20;
       bC.add(t15.breakPattern == 'CHoCH'
-          ? '15M bullish CHoCH'
-          : '15M bullish BOS');
+          ? '3M bullish CHoCH'
+          : '3M bullish BOS');
     } else if (internalBull) {
       buy += 20;
-      bC.add('15M internal bullish break');
+      bC.add('3M internal bullish break');
     }
     if (triggerBear) {
       sell += 20;
       sC.add(t15.breakPattern == 'CHoCH'
-          ? '15M bearish CHoCH'
-          : '15M bearish BOS');
+          ? '3M bearish CHoCH'
+          : '3M bearish BOS');
     } else if (internalBear) {
       sell += 20;
-      sC.add('15M internal bearish break');
+      sC.add('3M internal bearish break');
     }
 
     if (t15.volumeSpike) {
       if (bull4) {
         buy += 5;
-        bC.add('15M volume spike');
+        bC.add('3M volume spike');
       } else if (bear4) {
         sell += 5;
-        sC.add('15M volume spike');
+        sC.add('3M volume spike');
       }
     }
 
@@ -1693,19 +1700,19 @@ class Engine {
     final zoneNow = t1.zoneOf;
     if (zoneNow == 'Premium') {
       buy -= 25;
-      sC.add('1H premium zone');
+      sC.add('3M premium zone');
     }
     if (zoneNow == 'Discount') {
       sell -= 25;
-      bC.add('1H discount zone');
+      bC.add('3M discount zone');
     }
     if (zoneNow == 'Breakout' && bull4) {
       buy += 5;
-      bC.add('1H breakout');
+      bC.add('3M breakout');
     }
     if (zoneNow == 'Breakdown' && bear4) {
       sell += 5;
-      sC.add('1H breakdown');
+      sC.add('3M breakdown');
     }
 
     final atr1 = t1.atr > 0 ? t1.atr : px * 0.01;
@@ -1722,20 +1729,20 @@ class Engine {
     if (trace != null) {
       trace
         ..add(t4.trend > 0
-            ? '4H bullish'
+            ? '3M bullish'
             : t4.trend < 0
-                ? '4H bearish'
-                : '4H trend nei')
+                ? '3M bearish'
+                : '3M trend nei')
         ..add(buyOb != null || sellOb != null
-            ? '1H order block ache'
+            ? '3M order block ache'
             : (bullFvg || bearFvg)
-                ? '1H FVG ache'
-                : '1H zone nei')
+                ? '3M FVG ache'
+                : '3M zone nei')
         ..add(trigBuy || trigSell
-            ? '15M break valid'
+            ? '3M break valid'
             : (internalBull || internalBear)
-                ? '15M internal break'
-                : '15M trigger nei')
+                ? '3M internal break'
+                : '3M trigger nei')
         ..add('score ${(buy > sell ? buy : sell).round()}/${threshold.round()}'
             '${zoneNow == 'Premium' || zoneNow == 'Discount' ? ' • $zoneNow penalty' : ''}');
     }
@@ -1774,10 +1781,10 @@ class Engine {
           : entry + risk * 2;
 
       if (t15.breakAge > 2) {
-        bC.add('15M bullish break ${t15.breakAge} bar age');
+        bC.add('3M bullish break ${t15.breakAge} bar age');
       }
       if (t4.structureConflict) {
-        bC.add('Sotorkota: long-window 4H structure ulto dike');
+        bC.add('Sotorkota: long-window 3M structure ulto dike');
       }
 
       return TradeSignal(
@@ -1835,10 +1842,10 @@ class Engine {
           : entry - risk * 2;
 
       if (t15.breakAge > 2) {
-        sC.add('15M bearish break ${t15.breakAge} bar age');
+        sC.add('3M bearish break ${t15.breakAge} bar age');
       }
       if (t4.structureConflict) {
-        sC.add('Sotorkota: long-window 4H structure ulto dike');
+        sC.add('Sotorkota: long-window 3M structure ulto dike');
       }
 
       return TradeSignal(
@@ -1880,9 +1887,9 @@ class Engine {
   }) {
     if (c4.length < 60 || c1.length < 60 || c15.length < 60) return null;
 
-    final t4 = analyzeLong('4H', c4, c4Long ?? c4);
-    final t1 = analyzeLong('1H', c1, c1Long ?? c1);
-    final t15 = analyze('15M', c15);
+    final t4 = analyzeLong('3M', c4, c4Long ?? c4);
+    final t1 = analyzeLong('3M', c1, c1Long ?? c1);
+    final t15 = analyze('3M', c15);
     final px = c15.last.close;
     if (px <= 0) return null;
 
@@ -1928,12 +1935,12 @@ class Engine {
             : px - risk * 2);
 
     final why = <String>[
-      bull ? '4H bullish bias' : '4H bearish bias',
+      bull ? '3M bullish bias' : '3M bearish bias',
       if (t15.breakEvent.isNotEmpty)
-        '15M ${bull ? 'bullish' : 'bearish'} '
+        '3M ${bull ? 'bullish' : 'bearish'} '
             '${t15.breakPattern.isEmpty ? 'BOS' : t15.breakPattern}'
       else
-        '15M internal break',
+        '3M internal break',
       if (ob == null && gap.isEmpty) 'Zone nei — wait koro' else 'Zone ache',
       if (t1.zoneOf == 'Premium' || t1.zoneOf == 'Discount')
         '${t1.zoneOf} penalty',
@@ -2245,7 +2252,7 @@ class _HS extends State<HomeScreen> {
   void initState() {
     super.initState();
     run();
-    _timer = Timer.periodic(const Duration(minutes: 5), (_) {
+    _timer = Timer.periodic(const Duration(minutes: 3), (_) {
       if (!_loading) run();
     });
   }
@@ -2306,11 +2313,12 @@ class _HS extends State<HomeScreen> {
 
           final sym = coins[i].symbol;
           try {
-            // The full history is needed for the long-window structure check;
-            // the engine itself is fed the trailing 200 bars per timeframe.
-            final c4 = await MarketData.candles(sym, '4h', 600);
-            final c1 = await MarketData.candles(sym, '1h', 600);
-            final c15 = await MarketData.candles(sym, '15m', 600);
+            // Bias, zone and trigger are all read from one 3M series. The
+            // full history feeds the long-window structure check.
+            final c3 = await MarketData.candles(sym, '3m', 800);
+            final c4 = c3;
+            final c1 = c3;
+            final c15 = c3;
 
             if (id != _scanId || !mounted) return;
 
@@ -2324,7 +2332,7 @@ class _HS extends State<HomeScreen> {
             final w4 = tail(c4, 400);
             final w1 = tail(c1, 200);
             final w15 = tail(c15, 200);
-            final bias = Engine.analyze('4H', w4);
+            final bias = Engine.analyze('3M', w4);
 
             // Strict SMC confluence first; fall back to the relaxed pass so
             // the list is not empty in quiet markets (flagged WATCH).
@@ -2389,11 +2397,11 @@ class _HS extends State<HomeScreen> {
         // An empty list must explain itself: "no 4H trend" and "trend but no
         // 15M trigger" are completely different problems.
         final why = _noBias >= _biasNoSetup
-            ? '$_noBias/$_total coin-e 4H trend nei'
-            : '$_biasNoSetup coin-e 4H trend ache, kintu 15M trigger/zone '
+            ? '$_noBias/$_total coin-e 3M trend nei'
+            : '$_biasNoSetup coin-e 3M trend ache, kintu 3M trigger/zone '
                 'mile nai';
         _msg = _signals.isEmpty
-            ? 'Kono setup nei ekhon ($_feed) — $why. 5 min por auto refresh.'
+            ? 'Kono setup nei ekhon ($_feed) — $why. 3 min por auto refresh.'
             : '$strict signal • $watch watch • $radar radar ($_feed)'
                 '${_failed > 0 ? ' • $_failed coin skip' : ''}';
       });
@@ -2576,11 +2584,7 @@ class _HS extends State<HomeScreen> {
           ),
           Row(
             children: const <Widget>[
-              _TfBadge('4H', K.blue),
-              SizedBox(width: 4),
-              _TfBadge('1H', Color(0xFFA371F7)),
-              SizedBox(width: 4),
-              _TfBadge('15M', K.orange),
+              _TfBadge('3M', K.orange),
             ],
           ),
         ],
@@ -2652,7 +2656,7 @@ class _HS extends State<HomeScreen> {
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: 34),
                 child: Text(
-                  'Strict SMC setup (4H bias + 1H OB/FVG + 15M trigger) '
+                  'Strict SMC setup (3M bias, OB/FVG, trigger) '
                   'ekhon nei. Niche dekho kon coin koto duro eshechilo.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: K.muted, fontSize: 12, height: 1.4),
@@ -2844,6 +2848,11 @@ class _HS extends State<HomeScreen> {
                 _detailRow('Risk / Reward', '1 : ${s.rr.toStringAsFixed(2)}'),
                 _detailRow('Expected move', fmtPct(s.profitPct), K.green),
                 _detailRow('Risk', fmtPct(-s.riskPct)),
+                _detailRow(
+                  'Fee + slippage',
+                  '${Backtester.costInR(s.entry, s.sl).toStringAsFixed(2)}R',
+                  Backtester.costInR(s.entry, s.sl) > 0.5 ? K.red : K.text,
+                ),
                 const SizedBox(height: 18),
                 const Text(
                   'Confirmations',
@@ -2889,7 +2898,7 @@ class _HS extends State<HomeScreen> {
                             : K.green),
                 _detailRow('Pattern', s.pattern,
                     s.pattern == 'CHoCH' ? K.orange : K.green),
-                _detailRow('1H zone', s.zone,
+                _detailRow('3M zone', s.zone,
                     s.zone == 'Discount'
                         ? K.green
                         : s.zone == 'Premium'
@@ -2899,9 +2908,7 @@ class _HS extends State<HomeScreen> {
                     '${s.eqh ? 'EQH ' : ''}${s.eql ? 'EQL' : ''}'.trim().isEmpty
                         ? 'None'
                         : '${s.eqh ? 'EQH ' : ''}${s.eql ? 'EQL' : ''}'.trim()),
-                _detailRow('4H structure', s.tf4h),
-                _detailRow('1H structure', s.tf1h),
-                _detailRow('15M structure', s.tf15m),
+                _detailRow('3M structure', s.tf15m),
                 _detailRow('Generated', timeAgo(s.time)),
                 const SizedBox(height: 20),
                 Container(
@@ -3112,6 +3119,15 @@ class _SignalCard extends StatelessWidget {
                 _priceCell('TP%', fmtPct(signal.profitPct), color),
               ],
             ),
+            if (Backtester.costInR(signal.entry, signal.sl) > 0.5) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                'Fee beshi: risk er '
+                '${(Backtester.costInR(signal.entry, signal.sl) * 100).toStringAsFixed(0)}% '
+                'fee-tei jabe',
+                style: const TextStyle(color: K.red, fontSize: 10),
+              ),
+            ],
             if (!signal.isRadar) ...<Widget>[
               const SizedBox(height: 10),
               FlowBadge(symbol: signal.symbol, levels: _levelsOf(signal)),
@@ -3211,12 +3227,9 @@ class _BTS extends State<BacktestScreen> {
   final List<BacktestResult> _perCoin = <BacktestResult>[];
 
   Future<BacktestResult> _test(String symbol) async {
-    // ~40 days of 15M bars. 1000 bars was only ten days, which produced a
-    // handful of trades — too few to say anything about an edge.
-    final c4 = await MarketData.candles(symbol, '4h', 900);
-    final c1 = await MarketData.candles(symbol, '1h', 1200);
-    final c15 = await MarketData.candles(symbol, '15m', 4000);
-    return compute(_simulate, <Object>[symbol, c4, c1, c15]);
+    // 9600 bars of 3M is 20 days.
+    final c3 = await MarketData.candles(symbol, '3m', 9600);
+    return compute(_simulate, <Object>[symbol, c3, c3, c3]);
   }
 
   Future<void> _runBasket() async {
@@ -3503,7 +3516,7 @@ class _BTS extends State<BacktestScreen> {
                     color: K.text, fontSize: 12, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             Text(
-              '${r.symbol} • ${r.barsUsed} bar 15M '
+              '${r.symbol} • ${r.barsUsed} bar 3M '
               '(${_date(r.startTime)} → ${_date(r.endTime)})',
               style: const TextStyle(color: K.muted, fontSize: 11, height: 1.4),
             ),
