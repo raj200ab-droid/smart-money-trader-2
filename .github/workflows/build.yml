@@ -9,6 +9,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -35,6 +37,15 @@ jobs:
 
       - name: Enable network permission for release builds
         run: python3 tool/patch_manifest.py
+
+      # A separate package id, so this test build installs next to the main
+      # app instead of replacing it.
+      - name: Install side by side
+        run: |
+          sed -i 's/applicationId "com.smartmoney.smart_money_trader"/applicationId "com.smartmoney.smart_money_trader.footprint"/' android/app/build.gradle
+          sed -i 's/android:label="smart_money_trader"/android:label="SMT Footprint"/' android/app/src/main/AndroidManifest.xml
+          grep -q 'smart_money_trader.footprint' android/app/build.gradle
+          grep -q 'SMT Footprint' android/app/src/main/AndroidManifest.xml
 
       - name: Get Dependencies
         run: flutter pub get
@@ -63,3 +74,15 @@ jobs:
           name: smart-money-trader-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+
+      - name: Publish direct download (pre-release, never "Latest")
+        if: github.event_name == 'push' && github.ref == 'refs/heads/arena/a0f34497-smart-money-trader-2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk smt-footprint.apk
+          gh release view footprint-test >/dev/null 2>&1 \
+            || gh release create footprint-test --prerelease --latest=false \
+                 --target "$GITHUB_SHA" --title "Footprint test build" \
+                 --notes "Test build based on v4 code. Installs next to the main app."
+          gh release upload footprint-test smt-footprint.apk --clobber
